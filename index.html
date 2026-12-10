@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 英語発音チェック</title>
+  <style>
+    /* 画面全体のレイアウト（中央揃え） */
+    body {
+      font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+      background-color: #f4f7f6;
+      color: #333;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+
+    .container {
+      background-color: #ffffff;
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+      width: 100%;
+      max-width: 600px;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 24px;
+      margin-bottom: 24px;
+      color: #2c3e50;
+    }
+
+    /* APIキー入力欄（テスト用） */
+    .api-key-box {
+      margin-bottom: 24px;
+      text-align: left;
+      background: #f8f9fa;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #e9ecef;
+    }
+
+    .api-key-box label {
+      display: block;
+      font-size: 12px;
+      font-weight: bold;
+      margin-bottom: 6px;
+      color: #555;
+    }
+
+    .api-key-box input {
+      width: 100%;
+      padding: 8px;
+      box-sizing: border-box;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    /* ファイル選択エリア */
+    .file-select-area {
+      margin-bottom: 20px;
+    }
+
+    /* デフォルトのinput[type="file"]を隠してカスタムボタンにする */
+    input[type="file"] {
+      display: none;
+    }
+
+    .custom-file-btn {
+      display: inline-block;
+      padding: 12px 24px;
+      background-color: #ffffff;
+      color: #007bff;
+      border: 2px solid #007bff;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .custom-file-btn:hover {
+      background-color: #007bff;
+      color: #ffffff;
+    }
+
+    .file-name {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #666;
+    }
+
+    /* チェック開始ボタン */
+    .start-btn {
+      display: inline-block;
+      width: 100%;
+      max-width: 280px;
+      padding: 14px 24px;
+      background-color: #28a745;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background-color 0.2s;
+      margin-bottom: 24px;
+    }
+
+    .start-btn:hover:not(:disabled) {
+      background-color: #218838;
+    }
+
+    .start-btn:disabled {
+      background-color: #a5d6a7;
+      cursor: not-allowed;
+    }
+
+    /* 結果表示エリア */
+    .result-area {
+      text-align: left;
+      background-color: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 8px;
+      padding: 20px;
+      min-height: 120px;
+      white-space: pre-wrap; /* 改行をそのまま表示 */
+      line-height: 1.6;
+      font-size: 15px;
+      display: none; /* 初期状態は非表示 */
+    }
+
+    .loading {
+      color: #007bff;
+      font-weight: bold;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h1>AI 英語発音チェック</h1>
+
+    <!-- テスト用APIキー入力欄（本番環境ではバックエンドに隠蔽します） -->
+    <div class="api-key-box">
+      <label for="apiKey">Gemini APIキー（Google AI Studioで取得）</label>
+      <input type="password" id="apiKey" placeholder="AIzaSy...">
+    </div>
+
+    <!-- 1. MP4ファイルを選択するボタン -->
+    <div class="file-select-area">
+      <label for="videoFile" class="custom-file-btn">MP4ファイルを選択</label>
+      <input type="file" id="videoFile" accept="video/mp4">
+      <div id="fileName" class="file-name">ファイルが選択されていません</div>
+    </div>
+
+    <!-- 2. チェックを開始するボタン -->
+    <div>
+      <button id="startBtn" class="start-btn" disabled>チェックを開始する</button>
+    </div>
+
+    <!-- 3. AIによる発音チェックの結果 -->
+    <div id="resultArea" class="result-area"></div>
+  </div>
+
+  <script>
+    const apiKeyInput = document.getElementById('apiKey');
+    const videoFileInput = document.getElementById('videoFile');
+    const fileNameDisplay = document.getElementById('fileName');
+    const startBtn = document.getElementById('startBtn');
+    const resultArea = document.getElementById('resultArea');
+
+    let selectedFile = null;
+
+    // ファイルが選択されたときの処理
+    videoFileInput.addEventListener('change', (event) => {
+      const file = event.target.files[0];
+      if (file) {
+        if (file.type !== 'video/mp4') {
+          alert('MP4ファイルを選択してください。');
+          videoFileInput.value = '';
+          selectedFile = null;
+          fileNameDisplay.textContent = 'ファイルが選択されていません';
+          startBtn.disabled = true;
+          return;
+        }
+        selectedFile = file;
+        fileNameDisplay.textContent = `選択中: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+        startBtn.disabled = false;
+      }
+    });
+
+    // ファイルをBase64文字列に変換するヘルパー関数
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          // "data:video/mp4;base64,..." のプレフィックスを除去して純粋なBase64部分のみ抽出
+          const base64String = reader.result.split(',')[1];
+          resolve(base64String);
+        };
+        reader.onerror = (error) => reject(error);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // チェック開始ボタンが押されたときの処理
+    startBtn.addEventListener('click', async () => {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        alert('Gemini APIキーを入力してください。');
+        return;
+      }
+      if (!selectedFile) {
+        alert('MP4ファイルを選択してください。');
+        return;
+      }
+
+      // ブラウザからの直接送信（inlineData）は20MB以下が推奨
+      if (selectedFile.size > 20 * 1024 * 1024) {
+        alert('ファイルサイズが大きすぎます（20MB以下のMP4ファイルを使用してください）。');
+        return;
+      }
+
+      // UIをローディング状態にする
+      startBtn.disabled = true;
+      resultArea.style.display = 'block';
+      resultArea.innerHTML = '<div class="loading">AIが音声を分析しています...（数秒〜数十秒かかります）</div>';
+
+      try {
+        // 1. MP4ファイルをBase64に変換
+        const base64Data = await fileToBase64(selectedFile);
+
+        // 2. Gemini APIへのリクエスト作成（gemini-3.5-flash-lite を指定）
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+
+        const prompt = `
+あなたはプロの英語発音指導者です。添付された動画（MP4）内の英語の発音を分析し、日本語でわかりやすくフィードバックを作成してください。
+
+以下の構成で出力してください：
+1. 【聞き取れた英文】（話者が言っている英語の書き起こし）
+2. 【総合評価】（100点満点でのスコアと全体的な印象）
+3. 【良かった点】（リンキング、強弱、母音・子音など褒めるべきポイント）
+4. 【改善アドバイス】（ネイティブらしく聞こえるための具体的な修正点と練習のコツ）
+`;
+
+        const requestBody = {
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inlineData: {
+                    mimeType: 'video/mp4',
+                    data: base64Data
+                  }
+                }
+              ]
+            }
+          ]
+        };
+
+        // 3. API呼び出し
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(requestBody)
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error?.message || 'APIリクエストに失敗しました。');
+        }
+
+        // 4. 結果の表示
+        const feedbackText = data.candidates[0].content.parts[0].text;
+        resultArea.textContent = feedbackText;
+
+      } catch (error) {
+        console.error(error);
+        resultArea.innerHTML = `<span style="color: red;">エラーが発生しました: ${error.message}</span>`;
+      } finally {
+        startBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
